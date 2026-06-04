@@ -1,0 +1,916 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>حركة اسمنت الاسكندرية</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { background: #0f172a; color: #e2e8f0; font-family: monospace; }
+        .glass { background: rgba(15, 23, 42, 0.8); border: 1px solid #334155; backdrop-filter: blur(10px); }
+        .modal-overlay { background: rgba(0,0,0,0.6); }
+        .warning-glow { box-shadow: 0 0 12px rgba(234,179,8,0.3); border-color: #eab308; }
+        .danger-glow { box-shadow: 0 0 12px rgba(239,68,68,0.3); border-color: #ef4444; }
+        .scrollbar-hide::-webkit-scrollbar { display: none; }
+        .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+        @media print {
+            body { background: white; color: black; }
+            .glass { background: white; border-color: #ccc; }
+            #create-modal, #detail-modal, #new-item-btn, #lang-btn,
+            #tab-main-inventory, #tab-main-reports, .print-hide { display: none !important; }
+            #print-btn { display: none !important; }
+            .flex-wrap .bg-sky-700, .flex-wrap .bg-indigo-700 { display: none !important; }
+            .flex-wrap .text-xs { display: none !important; }
+            canvas { max-height: 300px !important; }
+            #stock-table th, #stock-table td,
+            #report-table th, #report-table td { color: black !important; }
+            #stock-table th, #report-table th { border-bottom-color: #999 !important; }
+            #stock-table tr, #report-table tr { border-bottom-color: #ddd !important; }
+            h1, h2, h3 { color: #0369a1 !important; }
+            .text-sky-400 { color: #0369a1 !important; }
+            .text-slate-400 { color: #666 !important; }
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8 min-h-screen">
+    <div class="max-w-6xl mx-auto">
+        <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
+            <div>
+                <div class="flex items-center gap-3">
+                    <h1 class="text-2xl md:text-3xl font-bold text-sky-400" data-i18n="title">حركة اسمنت الاسكندرية</h1>
+                    <span class="text-xs px-3 py-1 rounded-full bg-sky-900/50 text-sky-300 border border-sky-700 font-bold" data-i18n="branchLabel">Alex</span>
+                </div>
+                <p class="text-slate-400 text-sm mt-1" data-i18n="subtitle">نظام إدارة مخزون الأسمنت مع إنذار تلقائي</p>
+            </div>
+            <div class="flex gap-2">
+                <button onclick="toggleLang()" id="lang-btn" class="bg-slate-700 hover:bg-slate-600 text-white px-3 py-2 rounded text-sm font-bold transition">English</button>
+                <button onclick="openCreateModal()" id="new-item-btn" class="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded text-sm font-bold transition">+ صنف جديد</button>
+            </div>
+        </div>
+
+        <div class="flex gap-2 border-b border-slate-700 mb-4">
+            <button onclick="switchMainTab('inventory')" id="tab-main-inventory" class="px-4 py-2 text-sm font-bold border-b-2 border-sky-400 text-sky-400 transition" data-i18n="inventory">Inventory</button>
+            <button onclick="switchMainTab('reports')" id="tab-main-reports" class="px-4 py-2 text-sm font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition" data-i18n="reports">Reports</button>
+        </div>
+
+        <div id="tab-inventory-content">
+            <div class="flex flex-wrap gap-2 mb-4">
+                <button onclick="quickCreate('أسمنت عادي')" class="bg-sky-700 hover:bg-sky-600 text-white px-4 py-2 rounded text-sm font-bold transition">+ إضافة أسمنت عادي</button>
+                <button onclick="quickCreate('أسمنت عالي السلاج (Type 2)')" class="bg-indigo-700 hover:bg-indigo-600 text-white px-4 py-2 rounded text-sm font-bold transition">+ إضافة أسمنت عالي السلاج</button>
+                <span class="text-xs text-slate-500 self-center mr-2" data-i18n="quickHint">(إضافة سريعة للأصناف)</span>
+            </div>
+
+            <div id="alerts-bar" class="hidden mb-4"></div>
+
+            <div id="items-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+        </div>
+
+        <div id="tab-reports-content" class="hidden">
+            <div class="flex flex-wrap gap-2 mb-4">
+                <button onclick="printReport()" id="print-btn" class="bg-slate-700 hover:bg-slate-600 text-white px-3 py-2 rounded text-sm font-bold transition">🖨️ <span data-i18n="printReport">Print Report</span></button>
+                <button onclick="sendAlertReport()" class="bg-rose-700 hover:bg-rose-600 text-white px-3 py-2 rounded text-sm font-bold transition">📧 <span data-i18n="sendReport">Send Report</span></button>
+                <button onclick="loadReport()" class="bg-sky-700 hover:bg-sky-600 text-white px-3 py-2 rounded text-sm font-bold transition">🔄 <span data-i18n="refresh">Refresh</span></button>
+            </div>
+
+            <div id="report-content">
+                <div class="text-slate-500 text-center py-8" data-i18n="loadingReport">Loading report data...</div>
+            </div>
+        </div>
+    </div>
+
+    <div id="create-modal" class="modal-overlay fixed inset-0 z-50 hidden items-center justify-center p-4">
+        <div class="glass rounded-xl p-6 w-full max-w-md border border-slate-600">
+            <h2 class="text-lg font-bold text-emerald-400 mb-4" data-i18n="createTitle">إضافة صنف جديد</h2>
+            <div class="space-y-3">
+                <div>
+                    <label class="text-xs text-slate-400 block mb-1" data-i18n="itemName">اسم الصنف</label>
+                    <input id="create-name" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-emerald-500" data-i18n-placeholder="itemNamePlaceholder">
+                </div>
+                <div>
+                    <label class="text-xs text-slate-400 block mb-1" data-i18n="description">الوصف</label>
+                    <input id="create-desc" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-emerald-500" data-i18n-placeholder="optionalPlaceholder">
+                </div>
+                <div>
+                    <label class="text-xs text-slate-400 block mb-1" data-i18n="beginningStock">المخزون الافتتاحي (طن)</label>
+                    <input id="create-stock" type="number" step="any" value="0" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-emerald-500">
+                </div>
+                <div>
+                    <label class="text-xs text-slate-400 block mb-1">
+                        <span data-i18n="warningThreshold">حد الإنذار</span>
+                        <span class="text-slate-500" data-i18n="thresholdHint">(المخزون أقل من هذا يطلق إنذاراً)</span>
+                    </label>
+                    <input id="create-threshold" type="number" step="any" value="500" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-emerald-500">
+                </div>
+            </div>
+            <div class="flex gap-3 mt-5 justify-end">
+                <button onclick="closeCreateModal()" class="bg-slate-600 hover:bg-slate-500 text-white px-4 py-2 rounded text-sm transition" data-i18n="cancel">إلغاء</button>
+                <button onclick="createItem()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded text-sm font-bold transition" data-i18n="create">إنشاء</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="detail-modal" class="modal-overlay fixed inset-0 z-50 hidden items-center justify-center p-4">
+        <div class="glass rounded-xl p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto border border-slate-600 scrollbar-hide">
+            <div class="flex justify-between items-start mb-4">
+                <div>
+                    <h2 id="detail-name" class="text-lg font-bold text-sky-400"></h2>
+                    <p id="detail-desc" class="text-slate-400 text-xs mt-1"></p>
+                </div>
+                <button onclick="closeDetailModal()" class="text-slate-400 hover:text-white text-xl leading-none">&times;</button>
+            </div>
+            <div class="grid grid-cols-3 gap-3 mb-4">
+                <div class="bg-slate-900/50 rounded p-3 text-center">
+                    <span class="text-xs text-slate-400 block" data-i18n="currentStock">المخزون الحالي</span>
+                    <span id="detail-stock" class="text-xl font-bold text-white"></span>
+                </div>
+                <div class="bg-slate-900/50 rounded p-3 text-center">
+                    <span class="text-xs text-slate-400 block" data-i18n="threshold">الحد الأدنى</span>
+                    <span id="detail-threshold" class="text-xl font-bold text-yellow-400"></span>
+                </div>
+                <div class="bg-slate-900/50 rounded p-3 text-center">
+                    <span class="text-xs text-slate-400 block" data-i18n="status">الحالة</span>
+                    <span id="detail-status" class="text-xl font-bold"></span>
+                </div>
+            </div>
+            <div class="flex gap-2 mb-4">
+                <button onclick="openStockModal()" id="btn-add-stock" class="flex-1 bg-sky-600 hover:bg-sky-500 text-white px-3 py-2 rounded text-sm font-bold transition">+ إضافة مخزون</button>
+                <button onclick="openDistributeModal()" id="btn-distribute" class="flex-1 bg-purple-600 hover:bg-purple-500 text-white px-3 py-2 rounded text-sm font-bold transition">توزيع</button>
+                <button onclick="openThresholdModal()" id="btn-threshold" class="bg-slate-600 hover:bg-slate-500 text-white px-3 py-2 rounded text-sm font-bold transition">الحد الأدنى</button>
+            </div>
+            <div class="flex border-b border-slate-700 mb-3">
+                <button onclick="switchDetailTab('transactions')" id="tab-tx" class="px-3 py-2 text-xs font-bold border-b-2 border-sky-400 text-sky-400 transition">سجل المعاملات</button>
+                <button onclick="switchDetailTab('distributions')" id="tab-dist" class="px-3 py-2 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">التوزيعات</button>
+            </div>
+            <div id="detail-transactions" class="space-y-1 max-h-60 overflow-y-auto scrollbar-hide"></div>
+            <div id="detail-distributions" class="space-y-1 max-h-60 overflow-y-auto scrollbar-hide hidden"></div>
+        </div>
+    </div>
+
+    <div id="stock-modal" class="modal-overlay fixed inset-0 z-50 hidden items-center justify-center p-4">
+        <div class="glass rounded-xl p-6 w-full max-w-sm border border-slate-600">
+            <h2 id="stock-modal-title" class="text-lg font-bold mb-4"></h2>
+            <div class="space-y-3">
+                <div>
+                    <label class="text-xs text-slate-400 block mb-1" data-i18n="quantity">الكمية (طن)</label>
+                    <input id="stock-qty" type="number" step="any" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-sky-500">
+                </div>
+                <div>
+                    <label class="text-xs text-slate-400 block mb-1" data-i18n="note">ملاحظة (اختياري)</label>
+                    <input id="stock-note" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-sky-500">
+                </div>
+            </div>
+            <div class="flex gap-3 mt-5 justify-end">
+                <button onclick="closeStockModal()" class="bg-slate-600 hover:bg-slate-500 text-white px-4 py-2 rounded text-sm transition" data-i18n="cancel">إلغاء</button>
+                <button id="stock-confirm-btn" onclick="confirmStockAction()" class="text-white px-4 py-2 rounded text-sm font-bold transition"></button>
+            </div>
+        </div>
+    </div>
+
+    <div id="distribute-modal" class="modal-overlay fixed inset-0 z-50 hidden items-center justify-center p-4">
+        <div class="glass rounded-xl p-6 w-full max-w-sm border border-slate-600">
+            <h2 class="text-lg font-bold text-purple-400 mb-4" data-i18n="distributeTitle">توزيع على محطة</h2>
+            <div class="space-y-3">
+                <div>
+                    <label class="text-xs text-slate-400 block mb-1" data-i18n="station">المحطة</label>
+                    <input id="dist-station" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500" data-i18n-placeholder="stationPlaceholder">
+                </div>
+                <div>
+                    <label class="text-xs text-slate-400 block mb-1" data-i18n="weight">الوزن (طن)</label>
+                    <input id="dist-weight" type="number" step="any" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500">
+                </div>
+            </div>
+            <div class="flex gap-3 mt-5 justify-end">
+                <button onclick="closeDistributeModal()" class="bg-slate-600 hover:bg-slate-500 text-white px-4 py-2 rounded text-sm transition" data-i18n="cancel">إلغاء</button>
+                <button onclick="confirmDistribute()" class="bg-purple-600 hover:bg-purple-500 text-white px-4 py-2 rounded text-sm font-bold transition" data-i18n="distributeBtn">توزيع</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="threshold-modal" class="modal-overlay fixed inset-0 z-50 hidden items-center justify-center p-4">
+        <div class="glass rounded-xl p-6 w-full max-w-sm border border-slate-600">
+            <h2 class="text-lg font-bold text-yellow-400 mb-4" data-i18n="editThreshold">تعديل حد الإنذار</h2>
+            <div>
+                <label class="text-xs text-slate-400 block mb-1" data-i18n="newThreshold">الحد الجديد (طن)</label>
+                <input id="threshold-val" type="number" step="any" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-yellow-500">
+            </div>
+            <div class="flex gap-3 mt-5 justify-end">
+                <button onclick="closeThresholdModal()" class="bg-slate-600 hover:bg-slate-500 text-white px-4 py-2 rounded text-sm transition" data-i18n="cancel">إلغاء</button>
+                <button onclick="confirmThreshold()" class="bg-yellow-600 hover:bg-yellow-500 text-white px-4 py-2 rounded text-sm font-bold transition" data-i18n="save">حفظ</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const LANG_KEY = 'inventory_alex_lang';
+        let currentLang = localStorage.getItem(LANG_KEY) || 'ar';
+
+        const i18n = {
+            ar: {
+                pageTitle: 'حركة اسمنت الاسكندرية | ميزان حركة المخزون',
+                title: 'حركة المحزون',
+                subtitle: 'نظام إدارة مخزون الأسمنت مع إنذار تلقائي',
+                langBtn: 'English',
+                branchLabel: 'فرغ الاسكندرية',
+                newItem: 'حركة المحزون',
+                createTitle: 'إضافة صنف جديد',
+                itemName: 'اسم الصنف',
+                itemNamePlaceholder: 'مثال: أسمنت عادي',
+                description: 'الوصف',
+                optionalPlaceholder: 'اختياري',
+                beginningStock: 'المخزون الافتتاحي (طن)',
+                warningThreshold: 'حد الإنذار',
+                thresholdHint: '(المخزون أقل من هذا يطلق إنذاراً)',
+                cancel: 'إلغاء',
+                create: 'إنشاء',
+                currentStock: 'المخزون الحالي',
+                threshold: 'الحد الأدنى',
+                status: 'الحالة',
+                addStock: '+ إضافة مخزون',
+                editThreshold: 'تعديل حد الإنذار',
+                newThreshold: 'الحد الجديد (طن)',
+                save: 'حفظ',
+                quantity: 'الكمية (طن)',
+                note: 'ملاحظة (اختياري)',
+                txHistory: 'سجل المعاملات',
+                noItems: 'لا توجد أصناف بعد. استخدم الأزرار السريعة أو اضغط "صنف جديد".',
+                out: 'نفذ',
+                low: 'منخفض',
+                ok: 'جيد',
+                units: 'طن',
+                noDesc: 'لا يوجد وصف',
+                noTx: 'لا توجد معاملات بعد',
+                stockLabel: 'المخزون',
+                view: 'عرض',
+                alertTitle: 'إنذارات',
+                addTitle: 'إضافة مخزون',
+                addBtn: 'إضافة',
+                reqName: 'اسم الصنف مطلوب',
+                reqQty: 'أدخل كمية موجبة صحيحة',
+                reqThreshold: 'أدخل حداً صحيحاً',
+                error: 'خطأ',
+                beginningInventory: 'المخزون الافتتاحي',
+                distribute: 'توزيع',
+                distHistory: 'التوزيعات',
+                distributeTitle: 'توزيع على محطة',
+                station: 'المحطة',
+                stationPlaceholder: 'مثال: محطة الشمال',
+                weight: 'الوزن (طن)',
+                distributeBtn: 'توزيع',
+                reqStation: 'اسم المحطة مطلوب',
+                reqWeight: 'أدخل وزناً موجباً صحيحاً',
+                distTo: 'توزيع إلى',
+                noDist: 'لا توجد توزيعات بعد',
+                pending: 'تحت التنفيذ',
+                completed: 'تم التنفيذ',
+                quickOrdinary: '+ إضافة أسمنت عادي',
+                quickSlag: '+ إضافة أسمنت عالي السلاج',
+                quickHint: '(إضافة سريعة للأصناف)',
+                inventory: 'المخزون',
+                reports: 'التقارير',
+                printReport: 'طباعة التقرير',
+                refresh: 'تحديث',
+                loadingReport: 'جاري تحميل التقرير',
+                stockLevels: 'مستويات المخزون',
+                distByStation: 'التوزيعات حسب المحطة',
+                stockVsThreshold: 'المخزون مقابل الحد',
+                recentDist: 'آخر التوزيعات',
+                stockSummary: 'ملخص المخزون',
+                date: 'التاريخ',
+                item: 'الصنف',
+                sendReport: 'إرسال التقرير',
+                sendReportConfirm: 'إرسال تقرير المخزون عبر البريد الإلكتروني؟',
+                reportSent: 'تم إرسال التقرير بنجاح!',
+                reportFailed: 'فشل إرسال التقرير:',
+            },
+            en: {
+                pageTitle: 'Alexandria Cement Movement | Inventory Balance Movement',
+                title: 'Inventory Balance Movement',
+                subtitle: 'Cement inventory management with auto-warning system',
+                langBtn: 'عربي',
+                branchLabel: 'Alex',
+                newItem: 'Stock Management',
+                createTitle: 'New Inventory Item',
+                itemName: 'Item Name',
+                itemNamePlaceholder: 'e.g. Ordinary Cement',
+                description: 'Description',
+                optionalPlaceholder: 'Optional',
+                beginningStock: 'Beginning Stock (tons)',
+                warningThreshold: 'Warning Threshold',
+                thresholdHint: '(stock below this triggers alert)',
+                cancel: 'Cancel',
+                create: 'Create',
+                currentStock: 'Current Stock',
+                threshold: 'Threshold',
+                status: 'Status',
+                addStock: '+ Add Stock',
+                editThreshold: 'Edit Warning Threshold',
+                newThreshold: 'New Threshold (tons)',
+                save: 'Save',
+                quantity: 'Quantity (tons)',
+                note: 'Note (optional)',
+                txHistory: 'Transaction History',
+                noItems: 'No items yet. Use quick buttons or click "New Item".',
+                out: 'OUT',
+                low: 'LOW',
+                ok: 'OK',
+                units: 'ton',
+                noDesc: 'No description',
+                noTx: 'No transactions yet',
+                stockLabel: 'Stock',
+                view: 'View',
+                alertTitle: 'ALERTS',
+                addTitle: 'Add Stock',
+                addBtn: 'Add',
+                reqName: 'Item name is required',
+                reqQty: 'Enter a valid positive quantity',
+                reqThreshold: 'Enter a valid threshold',
+                error: 'Error',
+                beginningInventory: 'Beginning inventory',
+                distribute: 'Distribute',
+                distHistory: 'Distributions',
+                distributeTitle: 'Distribute to Station',
+                station: 'Station',
+                stationPlaceholder: 'e.g. North Station',
+                weight: 'Weight (tons)',
+                distributeBtn: 'Distribute',
+                reqStation: 'Station name is required',
+                reqWeight: 'Enter a valid positive weight',
+                distTo: 'Distribution to',
+                noDist: 'No distributions yet',
+                pending: 'Pending',
+                completed: 'Done',
+                quickOrdinary: '+ Add Ordinary Cement',
+                quickSlag: '+ Add High Slag Cement',
+                quickHint: '(Quick-add items)',
+                inventory: 'Inventory',
+                reports: 'Reports',
+                printReport: 'Print Report',
+                refresh: 'Refresh',
+                loadingReport: 'Loading report data',
+                stockLevels: 'Stock Levels',
+                distByStation: 'Distributions by Station',
+                stockVsThreshold: 'Stock vs Threshold',
+                recentDist: 'Recent Distributions',
+                stockSummary: 'Stock Summary',
+                date: 'Date',
+                item: 'Item',
+                sendReport: 'Send Report',
+                sendReportConfirm: 'Send inventory report via email?',
+                reportSent: 'Report sent successfully!',
+                reportFailed: 'Failed to send report:',
+            }
+        };
+
+        function t(key) {
+            return i18n[currentLang][key] || key;
+        }
+
+        function applyTranslation() {
+            document.documentElement.lang = currentLang;
+            document.documentElement.dir = currentLang === 'ar' ? 'rtl' : 'ltr';
+            document.title = t('pageTitle');
+            document.querySelector('[data-i18n="title"]').textContent = t('title');
+
+            document.querySelectorAll('[data-i18n]').forEach(el => {
+                const key = el.dataset.i18n;
+                if (key !== 'title') el.textContent = t(key);
+            });
+            document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+                el.placeholder = t(el.dataset.i18nPlaceholder);
+            });
+            document.getElementById('lang-btn').textContent = t('langBtn');
+            document.getElementById('new-item-btn').textContent = t('newItem');
+
+            renderItems();
+            renderAlerts();
+        }
+
+        let items = [];
+        let selectedItemId = null;
+
+        let reportData = null;
+
+        function switchMainTab(tab) {
+            const inv = document.getElementById('tab-inventory-content');
+            const rep = document.getElementById('tab-reports-content');
+            const btnInv = document.getElementById('tab-main-inventory');
+            const btnRep = document.getElementById('tab-main-reports');
+            if (tab === 'inventory') {
+                inv.classList.remove('hidden');
+                rep.classList.add('hidden');
+                btnInv.className = 'px-4 py-2 text-sm font-bold border-b-2 border-sky-400 text-sky-400 transition';
+                btnRep.className = 'px-4 py-2 text-sm font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition';
+            } else {
+                inv.classList.add('hidden');
+                rep.classList.remove('hidden');
+                btnInv.className = 'px-4 py-2 text-sm font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition';
+                btnRep.className = 'px-4 py-2 text-sm font-bold border-b-2 border-sky-400 text-sky-400 transition';
+                if (!reportData) loadReport();
+            }
+        }
+
+        async function loadReport() {
+            const el = document.getElementById('report-content');
+            el.innerHTML = '<p class="text-slate-500 text-center py-8">' + t('loadingReport') + '...</p>';
+            try {
+                const res = await fetch('/api/inventory/report');
+                reportData = await res.json();
+                renderReport();
+            } catch {
+                el.innerHTML = '<p class="text-red-400 text-center py-8">Error loading report.</p>';
+            }
+        }
+
+        function renderReport() {
+            if (!reportData) return;
+            const { items, distributions_by_station, recent } = reportData;
+            let html = '';
+
+            html += '<div class="glass rounded-xl p-4 mb-4 border border-slate-600"><h3 class="text-sm font-bold text-sky-400 mb-3">' + t('stockLevels') + '</h3><div class="relative h-64"><canvas id="stockChart"></canvas></div></div>';
+
+            if (distributions_by_station.length) {
+                html += '<div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">';
+                html += '<div class="glass rounded-xl p-4 border border-slate-600"><h3 class="text-sm font-bold text-sky-400 mb-3">' + t('distByStation') + '</h3><div class="relative h-64"><canvas id="distChart"></canvas></div></div>';
+                html += '<div class="glass rounded-xl p-4 border border-slate-600"><h3 class="text-sm font-bold text-sky-400 mb-3">' + t('stockVsThreshold') + '</h3><div class="relative h-64"><canvas id="thresholdChart"></canvas></div></div>';
+                html += '</div>';
+            }
+
+            if (recent.length) {
+                html += '<div class="glass rounded-xl p-4 border border-slate-600 mb-4"><h3 class="text-sm font-bold text-sky-400 mb-3">' + t('recentDist') + '</h3><div class="overflow-x-auto"><table class="w-full text-xs text-left" id="report-table"><thead><tr class="text-slate-400 border-b border-slate-700">';
+                html += '<th class="py-2 px-2">' + t('date') + '</th><th class="py-2 px-2">' + t('item') + '</th><th class="py-2 px-2">' + t('station') + '</th><th class="py-2 px-2 text-right">' + t('weight') + '</th></tr></thead><tbody>';
+                for (const d of recent) {
+                    html += '<tr class="border-b border-slate-800"><td class="py-2 px-2 text-slate-400">' + new Date(d.created_at).toLocaleDateString() + '</td><td class="py-2 px-2">' + esc(d.item_name) + '</td><td class="py-2 px-2">' + esc(d.station) + '</td><td class="py-2 px-2 text-right font-bold">' + d.weight + '</td></tr>';
+                }
+                html += '</tbody></table></div></div>';
+            }
+
+            html += '<div class="glass rounded-xl p-4 border border-slate-600"><h3 class="text-sm font-bold text-sky-400 mb-3">' + t('stockSummary') + '</h3><div class="overflow-x-auto"><table class="w-full text-xs text-left" id="stock-table"><thead><tr class="text-slate-400 border-b border-slate-700">';
+            html += '<th class="py-2 px-2">' + t('item') + '</th><th class="py-2 px-2 text-right">' + t('currentStock') + '</th><th class="py-2 px-2 text-right">' + t('threshold') + '</th><th class="py-2 px-2 text-right">' + t('status') + '</th></tr></thead><tbody>';
+            for (const i of items) {
+                const status = i.current_stock <= i.warning_threshold ? '<span class="text-yellow-400">⚠ ' + t('low') + '</span>' : '<span class="text-emerald-400">✓ ' + t('ok') + '</span>';
+                html += '<tr class="border-b border-slate-800"><td class="py-2 px-2">' + esc(i.name) + '</td><td class="py-2 px-2 text-right font-bold">' + i.current_stock + '</td><td class="py-2 px-2 text-right">' + i.warning_threshold + '</td><td class="py-2 px-2 text-right">' + status + '</td></tr>';
+            }
+            html += '</tbody></table></div></div>';
+
+            document.getElementById('report-content').innerHTML = html;
+
+            setTimeout(() => {
+                renderStockChart(items);
+                if (distributions_by_station.length) {
+                    renderDistChart(distributions_by_station);
+                    renderThresholdChart(items);
+                }
+            }, 50);
+        }
+
+        let stockChartInstance = null;
+        let distChartInstance = null;
+        let thresholdChartInstance = null;
+
+        function renderStockChart(items) {
+            const ctx = document.getElementById('stockChart');
+            if (!ctx) return;
+            if (stockChartInstance) stockChartInstance.destroy();
+            stockChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: items.map(i => i.name),
+                    datasets: [{
+                        label: t('currentStock'),
+                        data: items.map(i => i.current_stock),
+                        borderColor: '#38bdf8',
+                        backgroundColor: 'rgba(56,189,248,0.1)',
+                        fill: true,
+                        tension: 0.3,
+                        pointBackgroundColor: items.map(i => i.current_stock <= i.warning_threshold ? '#eab308' : '#38bdf8'),
+                        pointRadius: 6,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        y: { beginAtZero: true, ticks: { color: '#94a3b8' }, grid: { color: '#1e293b' } },
+                        x: { ticks: { color: '#94a3b8' } }
+                    }
+                }
+            });
+        }
+
+        function renderDistChart(distributions_by_station) {
+            const ctx = document.getElementById('distChart');
+            if (!ctx) return;
+            if (distChartInstance) distChartInstance.destroy();
+            const colors = ['#38bdf8', '#818cf8', '#34d399', '#f472b6', '#fbbf24', '#fb923c'];
+            distChartInstance = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: distributions_by_station.map(d => d.station),
+                    datasets: [{
+                        data: distributions_by_station.map(d => d.total),
+                        backgroundColor: colors.slice(0, distributions_by_station.length),
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: { color: '#94a3b8', font: { size: 10 } }
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderThresholdChart(items) {
+            const ctx = document.getElementById('thresholdChart');
+            if (!ctx) return;
+            if (thresholdChartInstance) thresholdChartInstance.destroy();
+            thresholdChartInstance = new Chart(ctx, {
+                type: 'radar',
+                data: {
+                    labels: items.map(i => i.name),
+                    datasets: [
+                        {
+                            label: t('currentStock'),
+                            data: items.map(i => i.current_stock),
+                            borderColor: '#38bdf8',
+                            backgroundColor: 'rgba(56,189,248,0.1)',
+                            tension: 0.3,
+                        },
+                        {
+                            label: t('threshold'),
+                            data: items.map(i => i.warning_threshold),
+                            borderColor: '#eab308',
+                            backgroundColor: 'rgba(234,179,8,0.1)',
+                            tension: 0.3,
+                            borderDash: [4, 4],
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: { color: '#94a3b8', font: { size: 10 } }
+                        }
+                    },
+                    scales: {
+                        r: {
+                            ticks: { color: '#94a3b8', backdropColor: 'transparent' },
+                            grid: { color: '#1e293b' },
+                            angleLines: { color: '#1e293b' },
+                            pointLabels: { color: '#94a3b8' }
+                        }
+                    }
+                }
+            });
+        }
+
+        function printReport() {
+            if (!reportData) loadReport().then(() => setTimeout(printReport, 500));
+            else window.print();
+        }
+
+        async function sendAlertReport() {
+            if (!confirm(t('sendReportConfirm'))) return;
+            const btn = event.target.closest('button');
+            btn.disabled = true;
+            btn.textContent = '⏳ ...';
+            try {
+                const res = await fetch('/api/inventory/send-report', {method: 'POST'});
+                const data = await res.json();
+                const msg = data.errors && data.errors.length
+                    ? t('reportFailed') + '\n' + data.errors.join('\n')
+                    : t('reportSent');
+                alert(msg);
+            } catch {
+                alert(t('error'));
+            }
+            btn.disabled = false;
+            btn.innerHTML = '📧 <span data-i18n="sendReport">Send Report</span>';
+        }
+
+        function esc(s) { return String(s).replace(/[&<>"]/g, function(m) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]; }); }
+
+        async function fetchItems() {
+            const res = await fetch('/api/inventory/items');
+            items = await res.json();
+            renderItems();
+            renderAlerts();
+        }
+
+        async function quickCreate(name) {
+            const exists = items.find(i => i.name === name);
+            if (exists) return viewItem(exists.id);
+            const res = await fetch('/api/inventory/items', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    name,
+                    description: '',
+                    beginning_stock: 0,
+                    warning_threshold: 500,
+                })
+            });
+            if (res.ok) {
+                await fetchItems();
+                const item = items.find(i => i.name === name);
+                if (item) viewItem(item.id);
+            } else {
+                const err = await res.json();
+                alert(t('error') + ': ' + (err.detail || ''));
+            }
+        }
+
+        function renderAlerts() {
+            const bar = document.getElementById('alerts-bar');
+            const alertItems = items.filter(i => i.current_stock <= i.warning_threshold);
+            if (!alertItems.length) { bar.classList.add('hidden'); return; }
+            bar.classList.remove('hidden');
+            bar.innerHTML = '<div class="text-xs text-slate-400 font-bold mb-2 uppercase tracking-wider">' + t('alertTitle') + '</div>'
+                + alertItems.map(i =>
+                    `<div class="glass rounded-lg px-4 py-3 flex items-center gap-3 mb-2 ${i.current_stock <= 0 ? 'danger-glow' : 'warning-glow'}">
+                        <span class="text-lg">${i.current_stock <= 0 ? '🚨' : '⚠️'}</span>
+                        <div class="flex-1">
+                            <span class="font-bold text-sm">${i.name}</span>
+                            <span class="text-xs text-slate-400 mr-2 ml-2">${t('stockLabel')}: ${i.current_stock} ${t('units')} / ${t('threshold')}: ${i.warning_threshold}</span>
+                        </div>
+                        <button onclick="viewItem(${i.id})" class="bg-slate-700 hover:bg-slate-600 text-white px-3 py-1 rounded text-xs transition">${t('view')}</button>
+                    </div>`
+                ).join('');
+        }
+
+        function renderItems() {
+            const grid = document.getElementById('items-grid');
+            if (!items.length) {
+                grid.innerHTML = `<div class="col-span-full text-center text-slate-500 py-12 text-sm">${t('noItems')}</div>`;
+                return;
+            }
+            grid.innerHTML = items.map(i => {
+                const isLow = i.current_stock <= i.warning_threshold;
+                const isOut = i.current_stock <= 0;
+                const statusText = isOut ? t('out') : isLow ? t('low') : t('ok');
+                const statusColor = isOut ? 'text-red-400 bg-red-900/50' : isLow ? 'text-yellow-400 bg-yellow-900/50' : 'text-emerald-400 bg-emerald-900/50';
+                const stockColor = isOut ? 'text-red-400' : isLow ? 'text-yellow-400' : 'text-white';
+                return `
+                    <div onclick="viewItem(${i.id})" class="glass rounded-xl p-4 cursor-pointer hover:border-slate-500 transition ${isOut ? 'danger-glow' : isLow ? 'warning-glow' : ''}">
+                        <div class="flex justify-between items-start mb-2">
+                            <h3 class="font-bold text-sm text-sky-400 truncate">${i.name}</h3>
+                            <span class="text-xs px-2 py-0.5 rounded-full ${statusColor}">${statusText}</span>
+                        </div>
+                        ${i.description ? `<p class="text-xs text-slate-500 mb-2 truncate">${i.description}</p>` : ''}
+                        <div class="flex justify-between items-end">
+                            <div>
+                                <span class="text-2xl font-bold ${stockColor}">${i.current_stock}</span>
+                                <span class="text-xs text-slate-400 mr-1 ml-1">${t('units')}</span>
+                            </div>
+                            <div class="text-right">
+                                <span class="text-[10px] text-slate-500 block">${t('threshold')}</span>
+                                <span class="text-xs text-slate-400">${i.warning_threshold}</span>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        async function viewItem(id) {
+            selectedItemId = id;
+            const res = await fetch(`/api/inventory/items/${id}`);
+            const item = await res.json();
+            document.getElementById('detail-name').textContent = item.name;
+            document.getElementById('detail-desc').textContent = item.description || t('noDesc');
+            document.getElementById('detail-stock').textContent = item.current_stock;
+            document.getElementById('detail-threshold').textContent = item.warning_threshold;
+            const statusEl = document.getElementById('detail-status');
+            if (item.current_stock <= 0) { statusEl.textContent = t('out'); statusEl.className = 'text-xl font-bold text-red-400'; }
+            else if (item.current_stock <= item.warning_threshold) { statusEl.textContent = t('low'); statusEl.className = 'text-xl font-bold text-yellow-400'; }
+            else { statusEl.textContent = t('ok'); statusEl.className = 'text-xl font-bold text-emerald-400'; }
+
+            document.getElementById('btn-add-stock').textContent = t('addStock');
+            document.getElementById('btn-distribute').textContent = t('distribute');
+            document.getElementById('btn-threshold').textContent = t('threshold');
+            document.getElementById('tab-tx').textContent = t('txHistory');
+            document.getElementById('tab-dist').textContent = t('distHistory');
+
+            switchDetailTab('transactions');
+
+            const tres = await fetch(`/api/inventory/items/${id}/transactions?limit=30`);
+            const txs = await tres.json();
+            const tbody = document.getElementById('detail-transactions');
+            if (!txs.length) {
+                tbody.innerHTML = `<div class="text-xs text-slate-500 text-center py-4">${t('noTx')}</div>`;
+            } else {
+                tbody.innerHTML = txs.map(tx => {
+                    const isDist = tx.type === 'distribution';
+                    const cls = tx.type === 'addition' ? 'text-emerald-400' : 'text-rose-400';
+                    const sign = tx.type === 'addition' ? '+' : '−';
+                    let noteLabel = tx.note;
+                    if (tx.type === 'addition' && tx.note === 'Beginning inventory') noteLabel = t('beginningInventory');
+                    return `<div class="flex justify-between items-center text-xs py-1.5 border-b border-slate-800 last:border-0">
+                        <div>
+                            ${isDist ? '<span class="text-purple-400 font-bold">⊕</span>' : `<span class="${cls} font-bold">${sign}${tx.quantity}</span>`}
+                            <span class="text-slate-500 mr-2 ml-2">${tx.previous_stock} → ${tx.new_stock}</span>
+                            ${noteLabel ? `<span class="text-slate-600">— ${noteLabel}</span>` : ''}
+                        </div>
+                        <span class="text-slate-600">${new Date(tx.created_at).toLocaleString(currentLang === 'ar' ? 'ar-EG' : 'en-US')}</span>
+                    </div>`;
+                }).join('');
+            }
+
+            const dres = await fetch(`/api/inventory/items/${id}/distributions?limit=30`);
+            const dists = await dres.json();
+            const dbody = document.getElementById('detail-distributions');
+            if (!dists.length) {
+                dbody.innerHTML = `<div class="text-xs text-slate-500 text-center py-4">${t('noDist')}</div>`;
+            } else {
+                dbody.innerHTML = dists.map(d => {
+                    const done = d.status === 'completed';
+                    return `<div class="flex justify-between items-center text-xs py-1.5 border-b border-slate-800 last:border-0 ${done ? 'opacity-80' : ''}">
+                        <div class="flex items-center gap-2">
+                            <input type="checkbox" ${done ? 'checked' : ''} onchange="toggleDistribution(${d.id}, this.checked)" class="w-4 h-4 rounded cursor-pointer accent-green-500">
+                            <span class="${done ? 'text-green-400 font-bold' : 'text-purple-400 font-bold'}">${d.station}</span>
+                            <span class="text-slate-500 mr-2 ml-2">${d.weight} ${t('units')}</span>
+                            ${done ? '<span class="text-[10px] text-green-500 bg-green-900/30 px-1.5 py-0.5 rounded">' + t('completed') + '</span>' : '<span class="text-[10px] text-yellow-500 bg-yellow-900/30 px-1.5 py-0.5 rounded">' + t('pending') + '</span>'}
+                        </div>
+                        <span class="text-slate-600">${new Date(d.created_at).toLocaleString(currentLang === 'ar' ? 'ar-EG' : 'en-US')}</span>
+                    </div>`;
+                }).join('');
+            }
+
+            document.getElementById('detail-modal').classList.remove('hidden');
+            document.getElementById('detail-modal').classList.add('flex');
+        }
+
+        function closeDetailModal() {
+            document.getElementById('detail-modal').classList.add('hidden');
+            document.getElementById('detail-modal').classList.remove('flex');
+            selectedItemId = null;
+        }
+
+        function openCreateModal() {
+            document.getElementById('create-modal').classList.remove('hidden');
+            document.getElementById('create-modal').classList.add('flex');
+        }
+
+        function closeCreateModal() {
+            document.getElementById('create-modal').classList.add('hidden');
+            document.getElementById('create-modal').classList.remove('flex');
+            document.getElementById('create-name').value = '';
+            document.getElementById('create-desc').value = '';
+            document.getElementById('create-stock').value = '0';
+            document.getElementById('create-threshold').value = '500';
+        }
+
+        async function createItem() {
+            const name = document.getElementById('create-name').value.trim();
+            if (!name) return alert(t('reqName'));
+            const res = await fetch('/api/inventory/items', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    name,
+                    description: document.getElementById('create-desc').value.trim(),
+                    beginning_stock: parseFloat(document.getElementById('create-stock').value) || 0,
+                    warning_threshold: parseFloat(document.getElementById('create-threshold').value) || 500,
+                })
+            });
+            if (!res.ok) {
+                const err = await res.json();
+                return alert(t('error') + ': ' + (err.detail || ''));
+            }
+            closeCreateModal();
+            await fetchItems();
+        }
+
+        async function toggleDistribution(distId, checked) {
+            if (!checked) return;
+            const res = await fetch(`/api/inventory/distributions/${distId}/complete`, { method: 'PUT' });
+            if (!res.ok) {
+                const err = await res.json();
+                return alert(t('error') + ': ' + (err.detail || ''));
+            }
+            await fetchItems();
+            if (selectedItemId) viewItem(selectedItemId);
+        }
+
+        function openStockModal() {
+            document.getElementById('stock-qty').value = '';
+            document.getElementById('stock-note').value = '';
+            document.getElementById('stock-modal-title').textContent = t('addTitle');
+            document.getElementById('stock-modal-title').className = 'text-lg font-bold text-sky-400 mb-4';
+            document.getElementById('stock-confirm-btn').textContent = t('addBtn');
+            document.getElementById('stock-confirm-btn').className = 'bg-sky-600 hover:bg-sky-500 text-white px-4 py-2 rounded text-sm font-bold transition';
+            document.getElementById('stock-modal').classList.remove('hidden');
+            document.getElementById('stock-modal').classList.add('flex');
+        }
+
+        function closeStockModal() {
+            document.getElementById('stock-modal').classList.add('hidden');
+            document.getElementById('stock-modal').classList.remove('flex');
+        }
+
+        async function confirmStockAction() {
+            const qty = parseFloat(document.getElementById('stock-qty').value);
+            if (!qty || qty <= 0) return alert(t('reqQty'));
+            const note = document.getElementById('stock-note').value.trim();
+            const res = await fetch(`/api/inventory/items/${selectedItemId}/add`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ quantity: qty, note })
+            });
+            if (!res.ok) {
+                const err = await res.json();
+                return alert(t('error') + ': ' + (err.detail || ''));
+            }
+            closeStockModal();
+            await fetchItems();
+            viewItem(selectedItemId);
+        }
+
+        function switchDetailTab(tab) {
+            document.getElementById('detail-transactions').classList.toggle('hidden', tab !== 'transactions');
+            document.getElementById('detail-distributions').classList.toggle('hidden', tab !== 'distributions');
+            document.getElementById('tab-tx').className = tab === 'transactions'
+                ? 'px-3 py-2 text-xs font-bold border-b-2 border-sky-400 text-sky-400 transition'
+                : 'px-3 py-2 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition';
+            document.getElementById('tab-dist').className = tab === 'distributions'
+                ? 'px-3 py-2 text-xs font-bold border-b-2 border-sky-400 text-sky-400 transition'
+                : 'px-3 py-2 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition';
+        }
+
+        function openDistributeModal() {
+            document.getElementById('dist-station').value = '';
+            document.getElementById('dist-weight').value = '';
+            document.getElementById('distribute-modal').classList.remove('hidden');
+            document.getElementById('distribute-modal').classList.add('flex');
+        }
+
+        function closeDistributeModal() {
+            document.getElementById('distribute-modal').classList.add('hidden');
+            document.getElementById('distribute-modal').classList.remove('flex');
+        }
+
+        async function confirmDistribute() {
+            const station = document.getElementById('dist-station').value.trim();
+            const weight = parseFloat(document.getElementById('dist-weight').value);
+            if (!station) return alert(t('reqStation'));
+            if (!weight || weight <= 0) return alert(t('reqWeight'));
+            const res = await fetch(`/api/inventory/items/${selectedItemId}/distribute`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ station, weight })
+            });
+            if (!res.ok) {
+                const err = await res.json();
+                return alert(t('error') + ': ' + (err.detail || ''));
+            }
+            closeDistributeModal();
+            await fetchItems();
+            viewItem(selectedItemId);
+        }
+
+        function openThresholdModal() {
+            const item = items.find(i => i.id === selectedItemId);
+            document.getElementById('threshold-val').value = item ? item.warning_threshold : '';
+            document.getElementById('threshold-modal').classList.remove('hidden');
+            document.getElementById('threshold-modal').classList.add('flex');
+        }
+
+        function closeThresholdModal() {
+            document.getElementById('threshold-modal').classList.add('hidden');
+            document.getElementById('threshold-modal').classList.remove('flex');
+        }
+
+        async function confirmThreshold() {
+            const val = parseFloat(document.getElementById('threshold-val').value);
+            if (val < 0 || isNaN(val)) return alert(t('reqThreshold'));
+            await fetch(`/api/inventory/items/${selectedItemId}`, {
+                method: 'PUT',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ warning_threshold: val })
+            });
+            closeThresholdModal();
+            await fetchItems();
+            viewItem(selectedItemId);
+        }
+
+        function toggleLang() {
+            currentLang = currentLang === 'ar' ? 'en' : 'ar';
+            localStorage.setItem(LANG_KEY, currentLang);
+            applyTranslation();
+            fetchItems();
+        }
+
+        applyTranslation();
+        fetchItems();
+    </script>
+</body>
+</html>

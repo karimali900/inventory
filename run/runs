@@ -1,0 +1,4 @@
+pkill -f inventory_bani; pkill -f inventory_alex
+rm -f /home/karim/Documents/inventory/inventory*.db
+python3 /home/karim/Documents/inventory/inventory_bani.py &
+python3 /home/karim/Documents/inventory/inventory_alex.py &
