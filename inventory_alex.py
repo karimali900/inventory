@@ -381,6 +381,19 @@ async def complete_distribution(dist_id: int):
     conn.close()
     return dict(dist)
 
+@app.get("/api/inventory/history")
+async def get_global_history(limit: int = 50, offset: int = 0):
+    conn = get_db()
+    rows = conn.execute(
+        """SELECT t.*, i.name as item_name FROM transactions t
+           JOIN items i ON i.id = t.item_id
+           ORDER BY t.created_at DESC LIMIT ? OFFSET ?""",
+        (limit, offset),
+    ).fetchall()
+    total = conn.execute("SELECT COUNT(*) as c FROM transactions").fetchone()["c"]
+    conn.close()
+    return {"transactions": [dict(r) for r in rows], "total": total}
+
 @app.get("/api/inventory/report")
 async def get_report():
     conn = get_db()

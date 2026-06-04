@@ -51,6 +51,7 @@
 
         <div class="flex gap-2 border-b border-slate-700 mb-4">
             <button onclick="switchMainTab('inventory')" id="tab-main-inventory" class="px-4 py-2 text-sm font-bold border-b-2 border-sky-400 text-sky-400 transition" data-i18n="inventory">Inventory</button>
+            <button onclick="switchMainTab('history')" id="tab-main-history" class="px-4 py-2 text-sm font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition" data-i18n="history">History</button>
             <button onclick="switchMainTab('reports')" id="tab-main-reports" class="px-4 py-2 text-sm font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition" data-i18n="reports">Reports</button>
         </div>
 
@@ -60,14 +61,32 @@
                 <span class="text-xs text-slate-500 self-center mr-2" data-i18n="quickHint">(إضافة سريعة)</span>
             </div>
 
+            <div id="summary-bar" class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4"></div>
+
+            <div class="mb-4">
+                <input id="search-input" type="text" oninput="renderItems()" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-sky-500" data-i18n-placeholder="searchPlaceholder" placeholder="Search items...">
+            </div>
+
             <div id="alerts-bar" class="hidden mb-4"></div>
 
             <div id="items-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
         </div>
 
+        <div id="tab-history-content" class="hidden">
+            <div class="glass rounded-xl p-4 border border-slate-600">
+                <h3 class="text-sm font-bold text-sky-400 mb-3" data-i18n="globalHistory">Global Transaction History</h3>
+                <div class="flex gap-2 mb-3">
+                    <button onclick="loadHistory(0)" id="history-refresh" class="bg-sky-700 hover:bg-sky-600 text-white px-3 py-1.5 rounded text-xs font-bold transition">🔄 <span data-i18n="refresh">Refresh</span></button>
+                </div>
+                <div id="history-list" class="space-y-1 max-h-[60vh] overflow-y-auto scrollbar-hide"></div>
+                <div id="history-pagination" class="flex justify-between items-center mt-3 text-xs text-slate-400"></div>
+            </div>
+        </div>
+
         <div id="tab-reports-content" class="hidden">
             <div class="flex flex-wrap gap-2 mb-4">
                 <button onclick="printReport()" id="print-btn" class="bg-slate-700 hover:bg-slate-600 text-white px-3 py-2 rounded text-sm font-bold transition">🖨️ <span data-i18n="printReport">Print Report</span></button>
+                <button onclick="exportCSV()" class="bg-emerald-700 hover:bg-emerald-600 text-white px-3 py-2 rounded text-sm font-bold transition">📥 <span data-i18n="exportCSV">Export CSV</span></button>
                 <button onclick="sendAlertReport()" class="bg-rose-700 hover:bg-rose-600 text-white px-3 py-2 rounded text-sm font-bold transition">📧 <span data-i18n="sendReport">Send Report</span></button>
                 <button onclick="loadReport()" class="bg-sky-700 hover:bg-sky-600 text-white px-3 py-2 rounded text-sm font-bold transition">🔄 <span data-i18n="refresh">Refresh</span></button>
             </div>
@@ -281,6 +300,14 @@
                 currentStock: 'Current Stock',
                 threshold: 'Threshold',
                 status: 'Status',
+                history: 'History',
+                globalHistory: 'Global Transaction History',
+                totalItems: 'Total Items',
+                totalStock: 'Total Stock',
+                lowItems: 'Low Items',
+                outItems: 'Out of Stock',
+                searchPlaceholder: 'Search items...',
+                exportCSV: 'Export CSV',
                 sendReport: 'Send Report',
                 sendReportConfirm: 'Send inventory report via email?',
                 reportSent: 'Report sent successfully!',
@@ -360,6 +387,14 @@
                 currentStock: 'المخزون الحالي',
                 threshold: 'الحد الأدنى',
                 status: 'الحالة',
+                history: 'السجل',
+                globalHistory: 'سجل الحركات العام',
+                totalItems: 'إجمالي الأصناف',
+                totalStock: 'إجمالي المخزون',
+                lowItems: 'منخفضة',
+                outItems: 'نافذة',
+                searchPlaceholder: 'بحث عن صنف...',
+                exportCSV: 'تصدير CSV',
                 sendReport: 'إرسال التقرير',
                 sendReportConfirm: 'إرسال تقرير المخزون عبر البريد الإلكتروني؟',
                 reportSent: 'تم إرسال التقرير بنجاح!',
@@ -394,20 +429,29 @@
 
         let reportData = null;
 
+        let historyOffset = 0;
+        const HISTORY_LIMIT = 50;
+
         function switchMainTab(tab) {
             const inv = document.getElementById('tab-inventory-content');
+            const hist = document.getElementById('tab-history-content');
             const rep = document.getElementById('tab-reports-content');
             const btnInv = document.getElementById('tab-main-inventory');
+            const btnHist = document.getElementById('tab-main-history');
             const btnRep = document.getElementById('tab-main-reports');
+            [inv, hist, rep].forEach(el => el.classList.add('hidden'));
+            [btnInv, btnHist, btnRep].forEach(el => {
+                el.className = 'px-4 py-2 text-sm font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition';
+            });
             if (tab === 'inventory') {
                 inv.classList.remove('hidden');
-                rep.classList.add('hidden');
                 btnInv.className = 'px-4 py-2 text-sm font-bold border-b-2 border-sky-400 text-sky-400 transition';
-                btnRep.className = 'px-4 py-2 text-sm font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition';
+            } else if (tab === 'history') {
+                hist.classList.remove('hidden');
+                btnHist.className = 'px-4 py-2 text-sm font-bold border-b-2 border-sky-400 text-sky-400 transition';
+                loadHistory(0);
             } else {
-                inv.classList.add('hidden');
                 rep.classList.remove('hidden');
-                btnInv.className = 'px-4 py-2 text-sm font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition';
                 btnRep.className = 'px-4 py-2 text-sm font-bold border-b-2 border-sky-400 text-sky-400 transition';
                 if (!reportData) loadReport();
             }
@@ -581,6 +625,58 @@
             });
         }
 
+        async function loadHistory(offset) {
+            historyOffset = offset;
+            const list = document.getElementById('history-list');
+            const pag = document.getElementById('history-pagination');
+            list.innerHTML = '<div class="text-xs text-slate-500 text-center py-4">Loading...</div>';
+            try {
+                const res = await fetch(`/api/inventory/history?limit=${HISTORY_LIMIT}&offset=${offset}`);
+                const data = await res.json();
+                const txs = data.transactions;
+                if (!txs.length) {
+                    list.innerHTML = `<div class="text-xs text-slate-500 text-center py-4">${t('noTx')}</div>`;
+                } else {
+                    list.innerHTML = txs.map(tx => {
+                        const isDist = tx.type === 'distribution';
+                        const cls = isDist ? 'text-rose-400' : 'text-emerald-400';
+                        const sign = isDist ? '−' : '+';
+                        return `<div class="flex justify-between items-center text-xs py-1.5 border-b border-slate-800 last:border-0">
+                            <div><span class="text-slate-500">${new Date(tx.created_at).toLocaleDateString()}</span> <span class="${cls} font-bold">${tx.item_name}</span></div>
+                            <div><span class="${cls}">${sign}${tx.quantity}</span> <span class="text-slate-500">${tx.note || ''}</span></div>
+                        </div>`;
+                    }).join('');
+                }
+                const total = data.total;
+                const pages = Math.ceil(total / HISTORY_LIMIT);
+                const curPage = Math.floor(offset / HISTORY_LIMIT) + 1;
+                pag.innerHTML = `
+                    <span>${total} total</span>
+                    <div class="flex gap-2">
+                        <button onclick="loadHistory(${Math.max(0, offset - HISTORY_LIMIT)})" class="${offset <= 0 ? 'text-slate-600 cursor-default' : 'text-sky-400 hover:text-sky-300'}">← Prev</button>
+                        <span class="text-slate-400">${curPage}/${pages || 1}</span>
+                        <button onclick="loadHistory(${offset + HISTORY_LIMIT})" class="${offset + HISTORY_LIMIT >= total ? 'text-slate-600 cursor-default' : 'text-sky-400 hover:text-sky-300'}">Next →</button>
+                    </div>`;
+            } catch {
+                list.innerHTML = `<div class="text-xs text-red-400 text-center py-4">Error loading history</div>`;
+            }
+        }
+
+        function exportCSV() {
+            if (!items.length) { alert('No data to export'); return; }
+            let csv = 'Item,Current Stock,Threshold,Status\n';
+            for (const i of items) {
+                const s = i.current_stock <= i.warning_threshold ? 'LOW' : 'OK';
+                csv += `"${i.name}",${i.current_stock},${i.warning_threshold},${s}\n`;
+            }
+            const blob = new Blob([csv], {type: 'text/csv'});
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'inventory_report.csv';
+            a.click();
+            URL.revokeObjectURL(a.href);
+        }
+
         function printReport() {
             if (!reportData) loadReport().then(() => setTimeout(printReport, 500));
             else window.print();
@@ -657,11 +753,12 @@
 
         function renderItems() {
             const grid = document.getElementById('items-grid');
-            if (!items.length) {
+            const q = (document.getElementById('search-input').value || '').toLowerCase();
+            const filtered = q ? items.filter(i => i.name.toLowerCase().includes(q)) : items;
+            if (!filtered.length) {
                 grid.innerHTML = `<div class="col-span-full text-center text-slate-500 py-12 text-sm">${t('noItems')}</div>`;
-                return;
-            }
-            grid.innerHTML = items.map(i => {
+            } else {
+                grid.innerHTML = filtered.map(i => {
                 const isLow = i.current_stock <= i.warning_threshold;
                 const isOut = i.current_stock <= 0;
                 const statusText = isOut ? t('out') : isLow ? t('low') : t('ok');
@@ -686,7 +783,34 @@
                         </div>
                     </div>
                 `;
-            }).join('');
+                }).join('');
+            }
+            renderSummaryBar();
+        }
+
+        function renderSummaryBar() {
+            const el = document.getElementById('summary-bar');
+            const total = items.reduce((s, i) => s + i.current_stock, 0);
+            const low = items.filter(i => i.current_stock <= i.warning_threshold).length;
+            const out = items.filter(i => i.current_stock <= 0).length;
+            el.innerHTML = `
+                <div class="glass rounded-xl p-3 text-center border border-slate-600">
+                    <span class="text-xs text-slate-400 block" data-i18n="totalItems">${t('totalItems')}</span>
+                    <span class="text-xl font-bold text-white">${items.length}</span>
+                </div>
+                <div class="glass rounded-xl p-3 text-center border border-slate-600">
+                    <span class="text-xs text-slate-400 block" data-i18n="totalStock">${t('totalStock')}</span>
+                    <span class="text-xl font-bold text-sky-400">${total}</span>
+                </div>
+                <div class="glass rounded-xl p-3 text-center border border-slate-600">
+                    <span class="text-xs text-slate-400 block" data-i18n="lowItems">${t('lowItems')}</span>
+                    <span class="text-xl font-bold ${low ? 'text-yellow-400' : 'text-emerald-400'}">${low}</span>
+                </div>
+                <div class="glass rounded-xl p-3 text-center border border-slate-600">
+                    <span class="text-xs text-slate-400 block" data-i18n="outItems">${t('outItems')}</span>
+                    <span class="text-xl font-bold ${out ? 'text-red-400' : 'text-emerald-400'}">${out}</span>
+                </div>
+            `;
         }
 
         function switchDetailTab(tab) {
@@ -920,6 +1044,7 @@
 
         applyTranslation();
         fetchItems();
+        setInterval(fetchItems, 30000);
     </script>
 </body>
 </html>
