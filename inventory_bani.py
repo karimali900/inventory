@@ -26,7 +26,7 @@ SMTP_USER = os.environ.get("SMTP_USER", "")
 SMTP_PASS = os.environ.get("SMTP_PASS", "")
 ALERT_EMAILS = os.environ.get("ALERT_EMAILS", "").split(",") if os.environ.get("ALERT_EMAILS") else []
 
-WEBHOOK_URL = os.environ.get("WEBHOOK_URL", "")
+#WEBHOOK_URL = os.environ.get("WEBHOOK_URL", "")
 
 def send_email(subject: str, body: str, html_body: str = "") -> str:
     if not SMTP_PASS:
